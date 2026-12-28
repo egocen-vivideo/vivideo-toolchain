@@ -269,6 +269,7 @@ async function finishCreate(client: ReturnType<typeof makeClient>, ctx: { json: 
     printResult(ctx, v, () => `created — id: ${v.id}\nstatus: ${v.status}  credits_charged: ${v.credits_charged}\npoll with: vivideo wait ${v.id}`)
     return
   }
+  announceVideo(ctx, v)
   const { video, timedOut } = await waitForVideo(client, v.id, {
     timeoutMs: (timeoutSec ?? 600) * 1000,
     onUpdate: ctx.json || ctx.quiet ? undefined : (u) => process.stderr.write(`… ${u.status}${u.progress?.percent != null ? ` ${u.progress.percent}%` : ''}\n`),
@@ -276,6 +277,15 @@ async function finishCreate(client: ReturnType<typeof makeClient>, ctx: { json: 
   printResult(ctx, { timed_out: timedOut, video }, () => (timedOut ? `timed out — still ${video.status} (id ${video.id})` : summarizeVideo(video)))
   if (timedOut) process.exitCode = 8
   else if (video.status === 'failed') process.exitCode = 1
+}
+
+function announceVideo(ctx: { json: boolean; quiet: boolean }, v: Video): void {
+  if (!v.id) return
+  process.stderr.on('error', () => {})
+  const resume = `vivideo wait ${v.id}`
+  if (ctx.json) process.stderr.write(JSON.stringify({ event: 'video_created', video_id: v.id, resume }) + '\n')
+  else if (ctx.quiet) process.stderr.write(`created — id: ${v.id}\n`)
+  else process.stderr.write(`created — id: ${v.id}. Ctrl-C only stops waiting, the video keeps rendering; resume with: ${resume}\n`)
 }
 
 function summarizeVideo(v: Video): string {

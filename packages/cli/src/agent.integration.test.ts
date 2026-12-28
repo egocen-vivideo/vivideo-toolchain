@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
-import { execFile } from 'node:child_process'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, onTestFinished } from 'vitest'
+import { execFile, spawn } from 'node:child_process'
 import { createServer, type Server, type IncomingMessage } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -232,4 +232,44 @@ describe('no stray files', () => {
     await runCli(['signup', '--email', 'a@b.co'])
     expect(existsSync(join(home, '.vivideo'))).toBe(false)
   })
+})
+
+describe('vivideo create --wait', () => {
+  const args = ['create', 'auto', '--prompt', 'x', '--wait']
+  const env = () => ({ VIVIDEO_API_KEY: KEY, VIVIDEO_API_BASE_URL: base })
+  const event = { event: 'video_created', video_id: 'vid_1', resume: 'vivideo wait vid_1' }
+  const video = (status: string) => ({ id: 'vid_1', mode: 'auto', status, credits_charged: 18, poll_interval_seconds: 1 })
+  beforeEach(() => { routes['POST /v1/videos'] = () => [201, video('processing')] })
+
+  it('shows the video id even when every status request fails', async () => {
+    routes['GET /v1/videos/vid_1'] = () => [503, { error: { code: 'upstream_error', message: 'down', retryable: true, retry_after_seconds: 0 } }]
+    const [json, human, quiet] = await Promise.all([runCli(['--json', ...args], env()), runCli(args, env()), runCli(['--quiet', ...args], env())])
+    expect([json.code, human.code, quiet.code]).toEqual([1, 1, 1])
+    expect(JSON.parse(json.stdout).error.code).toBe('upstream_error')
+    expect(JSON.parse(json.stderr)).toEqual(event)
+    expect(human.stderr).toContain('resume with: vivideo wait vid_1')
+    expect(quiet.stderr).toContain('vid_1')
+  }, 20_000)
+
+  it('shows the video id before it waits, so Ctrl-C cannot hide it', async () => {
+    routes['GET /v1/videos/vid_1'] = () => [200, video('processing')]
+    const child = spawn('node', [CLI, '--json', ...args], { env: { ...process.env, HOME: home, ...env() } })
+    onTestFinished(() => void child.kill('SIGKILL'))
+    const line = await new Promise<string>((resolve) => child.stderr.once('data', (d) => resolve(String(d))))
+    const closed = new Promise((resolve) => child.once('close', resolve))
+    child.kill('SIGINT')
+    await closed
+    expect(JSON.parse(line)).toEqual(event)
+  }, 20_000)
+
+  it('still finishes when the caller has closed stderr', async () => {
+    routes['GET /v1/videos/vid_1'] = () => [200, video('completed')]
+    const child = spawn('node', [CLI, '--json', ...args], { env: { ...process.env, HOME: home, ...env() } })
+    onTestFinished(() => void child.kill('SIGKILL'))
+    child.stderr.destroy()
+    let out = ''
+    child.stdout.on('data', (d) => (out += d))
+    expect(await new Promise((resolve) => child.once('close', resolve))).toBe(0)
+    expect(JSON.parse(out).video.status).toBe('completed')
+  }, 20_000)
 })

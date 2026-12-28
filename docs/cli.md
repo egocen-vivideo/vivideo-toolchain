@@ -93,6 +93,8 @@ echo "exit: $?"
 
 Exit 8 also covers `signup --wait` / `checkout --wait` stopping before payment; resume with the `status … --wait` command printed.
 
+`create --wait` prints the video id on stderr before it starts waiting (with `--json`: `{"event":"video_created","video_id":…,"resume":…}`). Ctrl-C or a failed status check does not stop the render; pick it up with `vivideo wait <id>`.
+
 Scripts and agents branch on these instead of parsing text. Errors always show the stable `code` and a next step (a `links.*` URL when the API returns one) — never a generic "something went wrong".
 
 ## Idempotent retries
