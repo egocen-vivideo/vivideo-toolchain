@@ -9,7 +9,7 @@ import { createInterface } from 'node:readline'
 import { Command } from 'commander'
 import {
   saveConfig, configPath, isConfigured, looksLikeKey, resolveConfig,
-  waitForVideo, estimateCredits, redactDeep, type Video,
+  waitForVideo, estimateCredits, redactDeep, type Avatar, type Video,
 } from '@vivideo/core'
 import { run, nonInteractive, makeClient, outputCtx, type GlobalOpts } from './context.js'
 import { printResult, reportError } from './output.js'
@@ -114,7 +114,7 @@ program
     const res = await client.listAvatars({ search: opts.search, gender: opts.gender, limit: opts.limit })
     const data = (res.data ?? []).slice(0, opts.limit)
     printResult(ctx, { object: 'list', data, owned: res.owned ?? [] }, () =>
-      data.map((x) => `${pad(x.id ?? '', 34)} ${x.name ?? ''}`).join('\n') || '(none)')
+      [...data, ...(res.owned ?? [])].flatMap(avatarRows).join('\n') || '(none)')
   }))
 
 program
@@ -285,6 +285,13 @@ function summarizeVideo(v: Video): string {
   if (v.status === 'failed' && v.error) lines.push(`error: ${v.error.message} (refunded: ${v.error.credits_refunded})`)
   if (v.status === 'preview') lines.push(`preview — upgrade: ${v.preview?.upgrade_url ?? ''}`)
   return lines.join('\n')
+}
+
+function avatarRows(a: Avatar): string[] {
+  const name = a.name ?? ''
+  const looks = (a.looks ?? []).filter((l) => l.avatar_id)
+  if (looks.length) return looks.map((l) => `${pad(l.avatar_id!, 34)} ${name}${l.name ? ` (${l.name})` : ''}`)
+  return [`${pad(a.id ?? a.avatar_id ?? '', 34)} ${name}${a.ready === false ? ' (not ready)' : ''}`]
 }
 
 function pad(s: string, n: number): string {

@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { execFile } from 'node:child_process'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { mkdtempSync } from 'node:fs'
@@ -50,5 +52,29 @@ describe('CLI integration (spawned binary)', () => {
     const body = JSON.parse(r.stdout)
     expect(body.configured).toBe(true)
     expect(r.stdout).not.toContain('vv_live_should_not_be_echoed_123456')
+  })
+
+  it('avatars prints the ids that create auto --avatar accepts', async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        object: 'list',
+        data: [{ name: 'Maya', looks: [{ avatar_id: 'look_1', name: 'Office' }, { avatar_id: 'look_2' }], looks_count: 2 }],
+        owned: [{ id: 'av_own', name: 'My avatar', ready: false }],
+      }))
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
+    try {
+      const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+      const r = await runCli(['avatars'], { ...CLEAN, VIVIDEO_API_KEY: 'vv_live_avatars_test_1234567890', VIVIDEO_API_BASE_URL: base })
+      expect(r.code).toBe(0)
+      expect(r.stdout.trimEnd().split('\n').map((l) => l.split(/\s{2,}/))).toEqual([
+        ['look_1', 'Maya (Office)'],
+        ['look_2', 'Maya'],
+        ['av_own', 'My avatar (not ready)'],
+      ])
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()))
+    }
   })
 })
